@@ -13,7 +13,7 @@ Marz (the owner) designs and playtests; he does not write the code. Give honest 
 ## Workflow
 
 - Work on a branch and open a pull request with playtest steps (what to try at https://marz.gg/games/rts/ once it ships).
-- Marz says "merge #N"; merge only that PR. Never push to `main` directly.
+- Merge on Marz's "merge #N", or a Studio Head proxy merge that passes every check in `_runs/README.md` in the GameDev folder; merge only that PR. Never push to `main` directly.
 - On this machine, run `gh` with `-R MarcialPimentel/another-rts`: without it, `gh` resolves to the `upstream` template repo.
 
 ## Non-negotiable rules (summary of the GDD's MUST rules)
