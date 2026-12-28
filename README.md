@@ -33,7 +33,7 @@ Then open http://localhost:5173 in two browser tabs: create a room in one, join 
 
 - Clients send **commands** (move, attack, train, research…) over secure WebSockets.
 - A Node **server** validates them and runs the only real simulation at 20 ticks per second.
-- The server sends each player a **snapshot** of what they can see (fog of war); clients interpolate and draw it on a Canvas.
+- The server sends each player a **snapshot** of what they can see (fog of war); clients interpolate it, move the player's own units ahead of it, and draw it on a Canvas.
 - The simulation, commands, protocol and game data live in `shared/`, imported by both client and server.
 
 ## Template updates

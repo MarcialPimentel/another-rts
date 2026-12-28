@@ -4,7 +4,7 @@
  */
 import type { CompiledGame } from "./data";
 import { parseCommand, type Command } from "./sim/commands";
-import type { World } from "./sim/world";
+import type { Order, World } from "./sim/world";
 import type { ViewEntity, ViewState } from "./view";
 
 export const ROOM_CODE_LENGTH = 4;
@@ -65,6 +65,9 @@ export type EncodedEntity =
   | [number, number, number, number, number, number, EncodedAttack, EncodedProducer]
   | [number, number, number, number, number, number, EncodedAttack, 0, EncodedCapture];
 
+/** One of the recipient's own units: [id, kind, x, y] or [id, 2, target id]. Idle units are left out. */
+export type EncodedOrder = [number, 0 | 1, number, number] | [number, 2, number];
+
 /** Attack ages at or above this are sent as "long ago" (no shot to draw). */
 export const ATTACK_AGE_CAP = 99;
 
@@ -89,13 +92,18 @@ export interface EncodedSnapshot {
   r: string | null;
   /** Ids of entities that died in the last second (that the recipient could see). */
   x: number[];
+  /** What the recipient's own units are doing, so their client can move them ahead of the server. */
+  o: EncodedOrder[];
 }
+
+/** Positions carry one decimal: whole pixels made slow units wobble. */
+const tenth = (n: number): number => Math.round(n * 10) / 10;
 
 /**
  * Encodes a world (on the server, each player's fog-filtered copy from PlayerVision) for one
- * recipient; `ack` is that recipient's last applied command.
+ * recipient; `ack` is that recipient's last applied command. Only `player`'s orders are included.
  */
-export function encodeSnapshot(world: World, game: CompiledGame, ack = 0): EncodedSnapshot {
+export function encodeSnapshot(world: World, game: CompiledGame, ack = 0, player = -1): EncodedSnapshot {
   const typeIndex = new Map(game.typeIds.map((id, i) => [id, i]));
   const researchIndex = new Map(game.researchIds.map((id, i) => [id, i]));
   const e: EncodedEntity[] = [];
@@ -111,8 +119,8 @@ export function encodeSnapshot(world: World, game: CompiledGame, ack = 0): Encod
       ent.id,
       typeIndex.get(ent.type)!,
       ent.owner,
-      Math.round(ent.x),
-      Math.round(ent.y),
+      tenth(ent.x),
+      tenth(ent.y),
       Math.ceil(ent.hp),
       attack,
     ];
@@ -156,7 +164,22 @@ export function encodeSnapshot(world: World, game: CompiledGame, ack = 0): Encod
     w: world.winner,
     r: world.endReason,
     x: world.recentDeaths.map((d) => d.id),
+    o: Object.values(world.entities).flatMap(({ id, owner, order }): EncodedOrder[] => {
+      if (owner !== player || order.kind === "idle") return [];
+      if (order.kind === "attack") return [[id, 2, order.target]];
+      return [[id, order.kind === "move" ? 0 : 1, tenth(order.x), tenth(order.y)]];
+    }),
   };
+}
+
+/** The orders of the recipient's own units, by unit id. Units that aren't in it are idle. */
+export function decodeOrders(s: EncodedSnapshot): Map<number, Order> {
+  return new Map(
+    s.o.map((o) => [
+      o[0],
+      o[1] === 2 ? { kind: "attack", target: o[2] } : { kind: o[1] === 0 ? "move" : "attack_move", x: o[2], y: o[3] },
+    ]),
+  );
 }
 
 /** Turns a snapshot back into something the client can draw. */

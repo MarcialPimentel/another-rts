@@ -64,7 +64,7 @@ The server owns the only real game; clients send commands and draw what the serv
 flowchart LR
     subgraph Client["Browser client (Canvas)"]
         Input["Input<br/>clicks to commands, instant markers"]
-        Pres["Presentation<br/>interpolates snapshots, draws world"]
+        Pres["Presentation<br/>interpolates snapshots, moves own units ahead, draws world"]
     end
     subgraph Server["Game server (Node)"]
         Val["Validate commands<br/>ownership, cost, cap; else dropped"]
@@ -158,9 +158,11 @@ Clients talk to the server over secure WebSockets; commands go up, and each play
 | Server → client | `pong` | Latency reply |
 | Server → client | `room_closed` | The room was cleaned up |
 
-**Snapshots.** The server sends each player the state every tick (20 Hz), filtered by fog of war to what that player can see (see Camera and fog of war), including each player's research and recent deaths, encoded compactly: each entity is a short array of rounded numbers, so a 60-unit battle is under 3 KB, and WebSocket compression shrinks it further. This matters on free hosting with a monthly bandwidth allowance. Delta compression is an extension point for when unit counts grow.
+**Snapshots.** The server sends each player the state every tick (20 Hz), filtered by fog of war to what that player can see (see Camera and fog of war), including each player's research and recent deaths, encoded compactly: each entity is a short array of rounded numbers (positions to a tenth of a pixel), so a 60-unit battle is under 3 KB, and WebSocket compression shrinks it further. This matters on free hosting with a monthly bandwidth allowance. Delta compression is an extension point for when unit counts grow.
 
 **Interpolation.** Clients render about 100 ms behind the newest snapshot and interpolate positions between the two snapshots around that time. This hides jitter at the cost of a small, constant delay. If a snapshot comes more than 250 ms later than expected (the server lost time), the client resets its clock at once, so movement is smooth again straight away, and the view never steps backwards.
+
+**Own units move ahead of the server.** A player's own units don't wait for the snapshots. The client draws them where the server will have them once every order sent so far has arrived, so they obey a click about as fast online as offline. Each snapshot also says what the recipient's own units are doing. From every snapshot the client starts again: it replays the orders the server hasn't applied yet with the same shared movement rules, and eases any difference away over about 0.2 s. The server still decides everything: enemies, targets, damage and deaths are only ever drawn from snapshots, and the other player's orders are never sent. If snapshots stop, own units walk on for a quarter of a second and then wait.
 
 **Disconnects.** A player whose socket closes during a match has 30 seconds before forfeiting; the opponent sees a countdown banner. A player who leaves on purpose forfeits immediately. Reconnecting into that window is out of scope for the PoC, so in practice a disconnect is a loss.
 
@@ -177,7 +179,7 @@ The client must feel instant even though nothing happens until the server confir
 - Camera pans with edge scrolling, arrow keys and middle-mouse drag, at the same on-screen speed at any zoom. The mouse wheel (or `+`/`-`) zooms toward the cursor, from 1.6× in to the whole map fitting the window, but never below 0.5× so shapes stay readable. The first view fits the map's height. `Space` centres on your HQ.
 - **Minimap** in the bottom-right of the HUD: the whole map with points, buildings and units in player colours and the camera's view as a box. Left-click or drag moves the camera; right-click moves the selected units (or sets the rally point) there.
 
-**Instant feedback (MUST).** On any command, immediately show a marker at the click point (green for move, red for attack) and play a short click sound, before the server responds. The ordered units also turn toward the click and their selection rings swell at once; this is drawing only, and the unit moves when the simulation says so. Buttons act on the press, not the release. Training shows the queued unit at once, greyed out until the snapshot confirms it.
+**Instant feedback (MUST).** On any command, immediately show a marker at the click point (green for move, red for attack) and play a short click sound, before the server responds. The ordered units also turn toward the click and their selection rings swell at once; this is drawing only. Online, they also start moving at once (see Network protocol). Buttons act on the press, not the release. Training shows the queued unit at once, greyed out until the snapshot confirms it.
 
 **HUD:** gold, unit count against cap, the selected entity's HP and production queue, ping in milliseconds, the minimap, and the room code while waiting.
 
@@ -362,7 +364,7 @@ Game rules are proven by headless tests that feed commands into the simulation a
 - **Simulation tests (MUST, run on every push):** build a world, apply a scripted list of commands, run N ticks, assert on state. Examples: a `train` with too little gold is rejected; 10 Line units beat 5; an HQ at 0 HP ends the match; commands for another player's units are ignored. (Some test names still use the template's words, such as "10 Soldiers beat 5" in `tests/scenarios.test.ts`.)
 - **Server integration tests (MUST, run on every push once networking exists):** start the real server, connect two scripted clients, create and join a room, play commands through to a result, and check both clients see the same world (through their own fog of war).
 - **Two-client local test (each networking PR):** run the server and two browser tabs on one machine, play a match, and confirm both screens agree.
-- **Latency test (before calling the PoC done):** play with 150 ms of added latency and confirm controls still feel responsive. Add `?lag=150` to the game URL to simulate it (half on send, half on receive). Measured 2026-10-25: markers, sound and pending trains appear within one frame; units start moving on screen about 255 ms after a click (150 ms round trip + 100 ms interpolation delay + up to one tick).
+- **Latency test (before calling the PoC done):** play with 150 ms of added latency and confirm controls still feel responsive. Add `?lag=150` to the game URL to simulate it (half on send, half on receive). Measured 2026-10-25: markers, sound and pending trains appear within one frame; units start moving on screen about 255 ms after a click (150 ms round trip + 100 ms interpolation delay + up to one tick). Since 2026-12-28 own units start at once instead; `tests/online_feel.test.ts` holds that to 80 ms at 0 to 150 ms of ping with jitter.
 - **Online playtest (milestone gate):** two people on different networks complete a match against the deployed server.
 
 Tests use Vitest and run in GitHub Actions on every push and pull request.
@@ -415,6 +417,8 @@ Record every change to a Core rule here, newest first, with the reason.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-28 | Online, a player's own units move ahead of the server and are eased back to it. **Core change**: snapshots carry the recipient's own orders and positions to a tenth of a pixel | Studio Head (proxy) set the direction; Randy (RTS lead) the details. Units used to answer 100 ms plus the ping later. Replaying from every snapshot means a wrong guess can't build up. Enemies stay on the 100 ms delay, because guessing them would show things that didn't happen |
+| 2026-12-28 | Marz's verdict on the feel after the lag fix: "another rts played really well after the fog changes" | Marz. A pass, so the same feel online comes next. Unit speeds stay as they are |
 | 2026-12-28 | Marz's verdict on Build 1: "RTS runs laggy and bad", "slow to obey units. But i was really clicking and making a ton of movements" | Marz. Fast clicking is normal play and has to work. Speeds, turn time and group rules stay as they are until Marz has tried it without the lag |
 | 2026-12-28 | Fog is one see-through dark layer instead of draining colour and then darkening | Randy (RTS lead). The old way cut Firefox to 10-20 frames a second at 3440 × 1300. It looks close to the same, with slightly more colour left in the dark areas |
 | 2026-12-28 | Offline, the simulation steps as part of drawing, and pauses while the tab is hidden | Randy (RTS lead). The old timer ran late, so units stood still for about 1 frame in 6 |

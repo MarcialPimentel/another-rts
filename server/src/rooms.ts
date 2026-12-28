@@ -228,7 +228,7 @@ export class Room {
       const seen = this.visions[slot]!.apply(this.world!, this.game);
       const conn = this.slots[slot];
       if (!conn) continue;
-      const snapshot = encodeSnapshot(seen, this.game, this.acks[slot]!);
+      const snapshot = encodeSnapshot(seen, this.game, this.acks[slot]!, slot);
       conn.sendRaw(JSON.stringify({ t: "snapshot", s: snapshot }));
     }
   }
