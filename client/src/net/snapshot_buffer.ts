@@ -6,6 +6,8 @@ export const INTERPOLATION_DELAY_MS = 100;
 const KEEP = 40;
 /** A snapshot this much later than expected means the server lost time: jump, don't creep. */
 const RESYNC_MS = 250;
+/** With no news for this many ticks past the newest snapshot, time stops until the next one. */
+const SPARE_TICKS = 5;
 
 /**
  * Holds recent snapshots and produces a smoothly interpolated view for any moment.
@@ -43,6 +45,12 @@ export class SnapshotBuffer {
 
   latest(): ViewState | null {
     return this.snaps.at(-1)?.view ?? null;
+  }
+
+  /** The tick (with fraction) whose snapshot should be arriving at local time `nowMs`. */
+  arriving(nowMs: number): number {
+    const newest = this.latest()?.tick ?? 0;
+    return Math.min((nowMs + (this.offset ?? 0)) / TICK_MS, newest + SPARE_TICKS);
   }
 
   /** The view to draw at local time `nowMs`. */

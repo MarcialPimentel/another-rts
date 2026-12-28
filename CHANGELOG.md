@@ -6,6 +6,7 @@ What changed for players, newest first. The game has no version numbers yet, so 
 
 ## Movement and feel — 2026-12-28
 
+- Online, your own units move the moment you click, whatever your ping, instead of waiting for the server.
 - Much smoother in Firefox: fog no longer slows the game down, most of all in large windows. Units answer clicks about twice as fast there.
 - Offline movement no longer freezes for a moment many times a second.
 - The test scene shows frame time and click-to-move time from your own screen.
