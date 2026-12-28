@@ -36,6 +36,9 @@ export class GameScreen {
   private readonly effects = new Effects();
   /** Quarter-resolution mask: cheap, and the upscale softens the edges. */
   private readonly fog = new FogLayer(0.25);
+  /** Above the fog: click markers and raid warnings, which stay bright. */
+  private readonly marks = document.createElement("canvas");
+  private readonly marksCtx = this.marks.getContext("2d")!;
   private readonly input: Input;
   private readonly hud: Hud;
   private readonly minimap: Minimap;
@@ -54,7 +57,8 @@ export class GameScreen {
     this.root = document.createElement("div");
     this.root.className = "game";
     this.canvas = document.createElement("canvas");
-    this.root.append(this.canvas);
+    this.fog.canvas.className = this.marks.className = "layer";
+    this.root.append(this.canvas, this.fog.canvas, this.marks);
     container.append(this.root);
     this.ctx = this.canvas.getContext("2d")!;
 
@@ -102,11 +106,12 @@ export class GameScreen {
     const dpr = window.devicePixelRatio || 1;
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
+    this.canvas.width = this.marks.width = Math.round(w * dpr);
+    this.canvas.height = this.marks.height = Math.round(h * dpr);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.marksCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.camera.resize(w, h, HUD_BOTTOM, HUD_TOP);
   };
 
@@ -144,9 +149,11 @@ export class GameScreen {
       now,
     });
     this.effects.draw(ctx, this.camera, this.session.colors, now);
-    if (view.status === "playing") this.drawFog(view);
-    drawRaidWarnings(ctx, view, this.camera, GAME, this.session.localPlayer, this.session.colors, now);
-    this.feedback.draw(ctx, this.camera, now);
+    this.fog.canvas.style.visibility = view.status === "playing" ? "" : "hidden";
+    if (view.status === "playing") this.paintFog(view);
+    this.marksCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    drawRaidWarnings(this.marksCtx, view, this.camera, GAME, this.session.localPlayer, this.session.colors, now);
+    this.feedback.draw(this.marksCtx, this.camera, now);
     this.canvas.style.cursor = this.input.attackMoveArmed ? "crosshair" : "default";
     this.hud.update(view);
     this.minimap.draw(view, this.session.colors, this.session.localPlayer, now);
@@ -169,13 +176,13 @@ export class GameScreen {
   }
 
   /** Dims everything outside the local player's sight (the server already hid enemy units there). */
-  private drawFog(view: ViewState): void {
+  private paintFog(view: ViewState): void {
     const scale = this.camera.scale;
     const circles = visionCircles(view.entities, this.session.localPlayer, GAME).map((c) => {
       const p = this.camera.toScreen(c.x, c.y);
       return { x: p.x, y: p.y, r: c.r * scale };
     });
-    this.fog.draw(this.ctx, window.innerWidth, window.innerHeight, circles, FOG_FEATHER * scale);
+    this.fog.paint(window.innerWidth, window.innerHeight, circles, FOG_FEATHER * scale);
   }
 
   /** A status line under the result buttons (e.g. rematch status). */

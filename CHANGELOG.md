@@ -6,6 +6,9 @@ What changed for players, newest first. The game has no version numbers yet, so 
 
 ## Movement and feel — 2026-12-28
 
+- Much smoother in Firefox: fog no longer slows the game down, most of all in large windows. Units answer clicks about twice as fast there.
+- Offline movement no longer freezes for a moment many times a second.
+- The test scene shows frame time and click-to-move time from your own screen.
 - Train, Research and Stop buttons no longer miss clicks while a unit is training or a fight is on.
 - Movement is smooth again right after a server hiccup, instead of staying choppy for several seconds.
 - Units turn and their rings swell the moment you give an order. Every shape now shows which way it faces.

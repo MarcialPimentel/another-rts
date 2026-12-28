@@ -23,19 +23,24 @@ export class LocalSession implements Session {
   private prev: ViewState;
   private current: ViewState;
   private lastStepAt = performance.now();
-  private timer: number;
+  /** The newest move order, for the test scene's readout. */
+  lastOrder: { units: number[]; x: number; y: number; at: number } | null = null;
 
   constructor() {
     this.prev = this.seen();
     this.current = this.prev;
-    this.timer = window.setInterval(() => this.advance(), TICK_MS / 2);
   }
 
   send(command: Command): void {
     this.queue.push({ player: this.localPlayer, command });
+    if (command.type === "move" || command.type === "attack_move") {
+      this.lastOrder = { units: command.units, x: command.x, y: command.y, at: performance.now() };
+    }
   }
 
+  /** Steps the simulation as part of drawing, so no frame ever waits for a separate timer. */
   view(nowMs: number): ViewState {
+    this.advance(nowMs);
     return interpolateView(this.prev, this.current, (nowMs - this.lastStepAt) / TICK_MS);
   }
 
@@ -67,9 +72,7 @@ export class LocalSession implements Session {
     for (const e of entityList(this.world)) if (GAME.defs[e.type]!.kind === "unit") delete this.world.entities[e.id];
   }
 
-  dispose(): void {
-    window.clearInterval(this.timer);
-  }
+  dispose(): void {}
 
   /** The world as the controlled player sees it. Every player's vision runs, to keep its memory. */
   private seen(): ViewState {
@@ -77,9 +80,8 @@ export class LocalSession implements Session {
     return worldToView(views[this.localPlayer]!);
   }
 
-  /** Runs as many fixed ticks as real time requires (catching up after tab throttling, capped). */
-  private advance(): void {
-    const now = performance.now();
+  /** Runs as many fixed ticks as real time requires (catching up after a hidden tab, capped). */
+  private advance(now: number): void {
     let steps = 0;
     while (now - this.lastStepAt >= TICK_MS && steps < 10) {
       this.prev = this.current;

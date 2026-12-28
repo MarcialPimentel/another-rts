@@ -275,7 +275,7 @@ The map is bigger than one screen at a comfortable zoom, so players move the cam
 - **Enemy buildings** are always shown (they're pre-placed), but their HP only updates while seen, and their production queue and rally point are never shown.
 - **Capture points:** ownership is always shown; capture progress only where you can see, and always on your own points. While the enemy is taking one of yours, a red ring pulses around it (above the fog), the minimap point pulses, and the top bar warns "a point is under attack".
 - **Hidden info:** enemy gold is never sent. Enemy research stays public in the top bar for now.
-- **Look:** inside your vision draws normally; outside is desaturated and darkened (about 40%), with soft edges, and the minimap shows the same. No black unexplored layer: the map is small, mirrored and known.
+- **Look:** inside your vision draws normally; outside is muted and darkened (about half) by a see-through dark layer, with soft edges, and the minimap shows the same. The layer is a small canvas the page stretches over the map; it's never blended into the map canvas, which is very slow in Firefox. No black unexplored layer: the map is small, mirrored and known.
 - **Fades:** enemy units fade in as they come into sight and fade out where last seen as they leave it; only real deaths (from the snapshot's death list) burst.
 - When the match ends, everything is revealed.
 
@@ -415,6 +415,9 @@ Record every change to a Core rule here, newest first, with the reason.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-28 | Marz's verdict on Build 1: "RTS runs laggy and bad", "slow to obey units. But i was really clicking and making a ton of movements" | Marz. Fast clicking is normal play and has to work. Speeds, turn time and group rules stay as they are until Marz has tried it without the lag |
+| 2026-12-28 | Fog is one see-through dark layer instead of draining colour and then darkening | Randy (RTS lead). The old way cut Firefox to 10-20 frames a second at 3440 × 1300. It looks close to the same, with slightly more colour left in the dark areas |
+| 2026-12-28 | Offline, the simulation steps as part of drawing, and pauses while the tab is hidden | Randy (RTS lead). The old timer ran late, so units stood still for about 1 frame in 6 |
 | 2026-12-28 | Movement and feel come before G5. Marz: "maybe we revisit it with a droplet and work on getting that crisp movement and feel?" | Marz's call. The old build felt "very laggy and very very lackluster"; measured causes were lost button clicks, a choppy spell after server stalls, and units that didn't react until the server answered |
 | 2026-12-28 | Groups that are together keep their shape on a move; scattered groups gather into rings without crossing | Studio Head (proxy), approving the movement plan. Units used to be given slots in selection order, so they crossed and shoved |
 | 2026-12-28 | Units start at full speed at once; the turn is only drawn, with its time on a slider | Studio Head (proxy). Crisper than real acceleration, and Marz can judge it on the slider |

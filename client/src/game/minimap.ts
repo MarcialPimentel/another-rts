@@ -132,7 +132,8 @@ export class Minimap {
         y: c.y * k,
         r: c.r * k,
       }));
-      this.fog.draw(ctx, WIDTH, this.height, circles, 30 * k);
+      this.fog.paint(WIDTH, this.height, circles, 30 * k);
+      ctx.drawImage(this.fog.canvas, 0, 0, WIDTH, this.height);
     }
 
     // The camera's view.
