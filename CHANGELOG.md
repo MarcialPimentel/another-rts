@@ -4,6 +4,14 @@ _Current as of G4 · Camera and fog of war (2026-10-28)._
 
 What changed for players, newest first. The game has no version numbers yet, so entries are grouped by milestone. Every build shows its commit short hash on the title screen.
 
+## Movement and feel — 2026-12-28
+
+- Train, Research and Stop buttons no longer miss clicks while a unit is training or a fight is on.
+- Movement is smooth again right after a server hiccup, instead of staying choppy for several seconds.
+- Units turn and their rings swell the moment you give an order. Every shape now shows which way it faces.
+- Groups keep their shape when they move; scattered groups gather without crossing through each other.
+- A test scene (`?test`) with live sliders for movement and attack timing.
+
 ## G4 · Camera and fog of war — 2026-10-28
 
 - Zoom in and out with the mouse wheel or `+`/`-`, pan with edge scrolling, arrow keys or middle-mouse drag; `Space` centres on your HQ ([#16](https://github.com/MarcialPimentel/another-rts/pull/16)).

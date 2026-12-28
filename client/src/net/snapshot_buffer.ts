@@ -4,6 +4,8 @@ import { interpolateView, type ViewState } from "../../../shared/view";
 /** How far behind the newest snapshot the client renders (GDD: about 100 ms). */
 export const INTERPOLATION_DELAY_MS = 100;
 const KEEP = 40;
+/** A snapshot this much later than expected means the server lost time: jump, don't creep. */
+const RESYNC_MS = 250;
 
 /**
  * Holds recent snapshots and produces a smoothly interpolated view for any moment.
@@ -14,6 +16,8 @@ export class SnapshotBuffer {
   private snaps: { tick: number; view: ViewState }[] = [];
   /** Estimated (server time − local time) in ms, from the earliest-arriving snapshots. */
   private offset: number | null = null;
+  /** Latest tick drawn, so correcting the clock never moves the view backwards. */
+  private shown = -Infinity;
 
   constructor(private readonly delayMs = INTERPOLATION_DELAY_MS) {}
 
@@ -29,7 +33,7 @@ export class SnapshotBuffer {
     if (this.snaps.length > KEEP) this.snaps.shift();
 
     const sample = view.tick * TICK_MS - receivedAtMs;
-    if (this.offset === null || sample > this.offset) {
+    if (this.offset === null || sample > this.offset || sample < this.offset - RESYNC_MS) {
       this.offset = sample;
     } else {
       // Drift slowly toward later arrivals so a one-off early packet doesn't stick forever.
@@ -44,7 +48,9 @@ export class SnapshotBuffer {
   /** The view to draw at local time `nowMs`. */
   sample(nowMs: number): ViewState | null {
     if (this.snaps.length === 0 || this.offset === null) return null;
-    const renderTick = (nowMs + this.offset - this.delayMs) / TICK_MS;
+    const due = (nowMs + this.offset - this.delayMs) / TICK_MS;
+    const renderTick = Math.max(this.shown, Math.min(due, this.snaps.at(-1)!.tick));
+    this.shown = renderTick;
     const first = this.snaps[0]!;
     if (renderTick <= first.tick) return first.view;
     for (let i = this.snaps.length - 1; i > 0; i--) {
@@ -54,6 +60,6 @@ export class SnapshotBuffer {
         return interpolateView(a.view, b.view, (renderTick - a.tick) / (b.tick - a.tick));
       }
     }
-    return this.snaps.at(-1)!.view; // render time is past the newest snapshot: hold it
+    return this.snaps.at(-1)!.view; // only one snapshot so far
   }
 }

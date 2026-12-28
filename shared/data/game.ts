@@ -22,6 +22,13 @@ const MAP_HEIGHT = 1000;
 const mirror = (x: number) => MAP_WIDTH - x;
 
 export const GAME_DATA: GameData = {
+  feel: {
+    groupSpacing: 2.6,
+    keepShape: 2,
+    pushStrength: 1,
+    turnMs: 120,
+    flashMs: 220,
+  },
   defs: [
     {
       id: "hq",

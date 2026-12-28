@@ -1,6 +1,7 @@
 import "./style.css";
 import { GameScreen } from "./game/game_screen";
 import { LocalSession } from "./game/local_session";
+import { TestPanel } from "./game/test_panel";
 import { OnlineController } from "./screens/online";
 
 const app = document.getElementById("app")!;
@@ -41,6 +42,25 @@ function startSandbox(): void {
   });
 }
 
+/** Offline test scene with live tuning (`?test`). Never linked from the menu. */
+function startTest(): void {
+  clear();
+  const session = new LocalSession();
+  const game = new GameScreen(app, session, {
+    endActions: [
+      { label: "Play again", run: startTest },
+      { label: "Menu", run: showMenu },
+    ],
+  });
+  const panel = new TestPanel(app, session, startTest);
+  screen = {
+    dispose() {
+      panel.dispose();
+      game.dispose();
+    },
+  };
+}
+
 function startOnline(joinCode?: string): void {
   clear();
   history.replaceState(null, "", location.pathname + keepServerParam());
@@ -57,6 +77,7 @@ function keepServerParam(prefix = "?"): string {
 }
 
 const params = new URLSearchParams(location.search);
-if (params.has("sandbox")) startSandbox();
+if (params.has("test")) startTest();
+else if (params.has("sandbox")) startSandbox();
 else if (params.has("join")) startOnline(params.get("join") ?? undefined);
 else showMenu();

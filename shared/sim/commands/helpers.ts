@@ -1,5 +1,5 @@
 import type { CompiledGame } from "../../data";
-import { formationOffset } from "../geometry";
+import { distance, formationOffset } from "../geometry";
 import type { Entity, World } from "../world";
 import { MAX_UNITS_PER_COMMAND } from "./types";
 
@@ -39,8 +39,9 @@ export function ownedProducer(
 }
 
 /**
- * Spreads a group's destination into formation slots around the clicked point, so units
- * don't all fight over one spot. Returns one point per unit id, clamped to the map.
+ * One destination per unit id around the clicked point, clamped to the map. A group that is already
+ * together keeps its shape; a scattered one gathers into rings, each unit taking the slot on its own
+ * side so they don't cross through each other.
  */
 export function groupDestinations(
   world: World,
@@ -49,14 +50,30 @@ export function groupDestinations(
   y: number,
   game: CompiledGame,
 ): { x: number; y: number }[] {
-  let spacing = 0;
-  for (const id of units) {
-    spacing = Math.max(spacing, game.defs[world.entities[id]!.type]!.radius * 2.6);
+  const group = units.map((id) => world.entities[id]!);
+  const spacing = Math.max(0, ...group.map((e) => game.defs[e.type]!.radius)) * game.feel.groupSpacing;
+  const cx = group.reduce((sum, e) => sum + e.x, 0) / group.length;
+  const cy = group.reduce((sum, e) => sum + e.y, 0) / group.length;
+  const slots = group.map((_, slot) => formationOffset(slot, spacing));
+  const outer = slots.at(-1) ?? { dx: 0, dy: 0 };
+  const reach = Math.hypot(outer.dx, outer.dy) * game.feel.keepShape;
+  if (group.every((e) => distance(e.x, e.y, cx, cy) <= reach)) {
+    return group.map((e) => clampToMap(x + e.x - cx, y + e.y - cy, game));
   }
-  return units.map((_, slot) => {
-    const { dx, dy } = formationOffset(slot, spacing);
-    return clampToMap(x + dx, y + dy, game);
-  });
+
+  const goals: { x: number; y: number }[] = [];
+  const free = new Set(slots);
+  const outermost = [...group.keys()].sort(
+    (a, b) => distance(group[b]!.x, group[b]!.y, cx, cy) - distance(group[a]!.x, group[a]!.y, cx, cy),
+  );
+  // Units farthest out choose first, each taking the free slot farthest in its own direction.
+  for (const i of outermost) {
+    const along = (s: { dx: number; dy: number }) => (group[i]!.x - cx) * s.dx + (group[i]!.y - cy) * s.dy;
+    const slot = [...free].reduce((best, s) => (along(s) > along(best) ? s : best));
+    free.delete(slot);
+    goals[i] = clampToMap(x + slot.dx, y + slot.dy, game);
+  }
+  return goals;
 }
 
 export function clampToMap(x: number, y: number, game: CompiledGame): { x: number; y: number } {

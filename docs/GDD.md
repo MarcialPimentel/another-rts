@@ -101,6 +101,8 @@ The simulation is a plain state object advanced one tick at a time by a fixed se
 8. Capture: advance or drain capture progress on each point (after deaths, so units killed this tick don't count).
 9. Win check: a player with no HQ loses.
 
+**Group moves.** A group that is already together keeps its shape around the clicked point. A scattered group gathers into rings, each unit on its own side so they don't cross. "Together" means every unit is within `feel.keepShape` times the size the gathered rings would have.
+
 **Movement** in the PoC is straight-line with separation on an open map. Pathfinding is an extension point, added behind the movement system without changing commands.
 
 **Randomness**, if ever needed, MUST come from a seeded generator owned by the simulation, so tests and replays are reproducible.
@@ -158,7 +160,7 @@ Clients talk to the server over secure WebSockets; commands go up, and each play
 
 **Snapshots.** The server sends each player the state every tick (20 Hz), filtered by fog of war to what that player can see (see Camera and fog of war), including each player's research and recent deaths, encoded compactly: each entity is a short array of rounded numbers, so a 60-unit battle is under 3 KB, and WebSocket compression shrinks it further. This matters on free hosting with a monthly bandwidth allowance. Delta compression is an extension point for when unit counts grow.
 
-**Interpolation.** Clients render about 100 ms behind the newest snapshot and interpolate positions between the two snapshots around that time. This hides jitter at the cost of a small, constant delay.
+**Interpolation.** Clients render about 100 ms behind the newest snapshot and interpolate positions between the two snapshots around that time. This hides jitter at the cost of a small, constant delay. If a snapshot comes more than 250 ms later than expected (the server lost time), the client resets its clock at once, so movement is smooth again straight away, and the view never steps backwards.
 
 **Disconnects.** A player whose socket closes during a match has 30 seconds before forfeiting; the opponent sees a countdown banner. A player who leaves on purpose forfeits immediately. Reconnecting into that window is out of scope for the PoC, so in practice a disconnect is a loss.
 
@@ -175,7 +177,7 @@ The client must feel instant even though nothing happens until the server confir
 - Camera pans with edge scrolling, arrow keys and middle-mouse drag, at the same on-screen speed at any zoom. The mouse wheel (or `+`/`-`) zooms toward the cursor, from 1.6× in to the whole map fitting the window, but never below 0.5× so shapes stay readable. The first view fits the map's height. `Space` centres on your HQ.
 - **Minimap** in the bottom-right of the HUD: the whole map with points, buildings and units in player colours and the camera's view as a box. Left-click or drag moves the camera; right-click moves the selected units (or sets the rally point) there.
 
-**Instant feedback (MUST).** On any command, immediately show a marker at the click point (green for move, red for attack) and play a short click sound, before the server responds. Training shows the queued unit at once, greyed out until the snapshot confirms it.
+**Instant feedback (MUST).** On any command, immediately show a marker at the click point (green for move, red for attack) and play a short click sound, before the server responds. The ordered units also turn toward the click and their selection rings swell at once; this is drawing only, and the unit moves when the simulation says so. Buttons act on the press, not the release. Training shows the queued unit at once, greyed out until the snapshot confirms it.
 
 **HUD:** gold, unit count against cap, the selected entity's HP and production queue, ping in milliseconds, the minimap, and the room code while waiting.
 
@@ -184,6 +186,8 @@ The client must feel instant even though nothing happens until the server confir
 **Lobby:** after creating or joining a room, players see the room code and invite link, both player slots with their colour and Ready state, a colour picker, and a Ready button. The countdown shows in the lobby. After a match, "Back to lobby" returns there for another round.
 
 **Sandbox** (`?sandbox`): the same game screen driven by a local copy of the simulation, with Tab switching between players. Useful for testing rules and content without a server.
+
+**Test scene** (`?test`): the sandbox with a group on each side and sliders for movement and attack timing. See [test-bed.md](test-bed.md).
 
 **Server wake screen (MUST).** If the server does not answer within 2 seconds, show "Waking up the server, this can take up to a minute" with a progress indicator, and keep retrying. Never show a silent hang or a raw connection error during a cold start.
 
@@ -224,7 +228,7 @@ Stats live in `shared/data/game.ts` and are tuned there; the table in that file 
 
 The counter loop is checked by equal-gold battle tests in `tests/balance.test.ts` at 300, 600 and 1200 gold per side: Line beats Raider, Raider beats Ranged and Siege, Ranged beats Line and Siege, and Siege kills an HQ at least 1.5× faster than anything else for the same gold. A stat change that breaks the loop fails CI.
 
-**Combat feedback (built in G1):** each unit draws as its shape in its owner's colour, a little larger than its collision circle so shapes read at a glance; Raider triangles point where they face. Units never draw smaller than 7 px in radius on screen, so the shapes still read when zoomed out. Attacks show as a slash for melee and a tracer for ranged and siege, hit units flash, and dying units burst. Snapshots carry each attacker's target and how long ago it last fired so both players see the same shots.
+**Combat feedback (built in G1):** each unit draws as its shape in its owner's colour, a little larger than its collision circle so shapes read at a glance; Raider triangles point where they face, and the other shapes carry a short mark on their front. Units never draw smaller than 7 px in radius on screen, so the shapes still read when zoomed out. Attacks show as a slash for melee and a tracer for ranged and siege, hit units flash, and dying units burst. Snapshots carry each attacker's target and how long ago it last fired so both players see the same shots.
 
 ### Economy: capture points *(built in G2)*
 
@@ -411,6 +415,11 @@ Record every change to a Core rule here, newest first, with the reason.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-28 | Movement and feel come before G5. Marz: "maybe we revisit it with a droplet and work on getting that crisp movement and feel?" | Marz's call. The old build felt "very laggy and very very lackluster"; measured causes were lost button clicks, a choppy spell after server stalls, and units that didn't react until the server answered |
+| 2026-12-28 | Groups that are together keep their shape on a move; scattered groups gather into rings without crossing | Studio Head (proxy), approving the movement plan. Units used to be given slots in selection order, so they crossed and shoved |
+| 2026-12-28 | Units start at full speed at once; the turn is only drawn, with its time on a slider | Studio Head (proxy). Crisper than real acceleration, and Marz can judge it on the slider |
+| 2026-12-28 | The simulation stays at 20 steps a second | Studio Head (proxy). Faster steps save little once a player's own units react at once |
+| 2026-12-28 | Direction for online play, not built: your own units move at once on move and stop orders, and the server corrects them | Studio Head (proxy). Waits until Marz has played the offline feel |
 | 2026-10-30 | The Render static site (`another-rts-client`) stays as a backup copy of the client only; players use marz.gg/games/rts | Owner's call during the doc sync: marz.gg is the game's home, and the backup costs nothing if marz.gg is down |
 | 2026-10-28 | Fog of war (G4): **Core change** — snapshots are now filtered per player instead of the full state to both. Vision is each entity's radius plus `sight`; buildings got sight (HQ 350, Barracks 300). Enemy buildings always shown with last-seen HP; points always show ownership, and capture progress only in vision or on your own points. Enemy gold hidden, research public. The world remembers deaths for one second | Filtering on the server is the only cheat-proof fog. Reusing `sight` keeps one number per unit for "how far it notices" and "how far it sees". The death memory lets clients tell a kill (burst) from a unit leaving sight (fade), even if a frame skips a snapshot |
 | 2026-10-28 | New G4 · Camera and fog of war, before win and pacing (now G5). Camera zooms 0.5×–1.6× (out to the whole map fitting the window) with a minimap; map stays 2400 × 1000. Fog will be server-filtered snapshots, drawn as dimmed areas without a black unexplored layer | Owner's call. Zoom and a minimap let players manage the map in any browser window; fog makes scouting and vision matter. Fog changes balance (scouting and map vision now matter), so the balance pass waits for it. Filtering on the server is the only cheat-proof fog |

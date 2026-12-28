@@ -154,7 +154,22 @@ export interface EconomyData {
   captureWeightCap: number;
 }
 
+/** How movement and orders feel. Tuned live in the test scene (`?test`). */
+export interface FeelData {
+  /** Gap between units when a scattered group gathers, in unit radii (centre to centre). */
+  groupSpacing: number;
+  /** A group keeps its shape if it fits within this many times its gathered size. 0 = always gather. */
+  keepShape: number;
+  /** How much of an overlap is pushed apart each tick, 0..1. */
+  pushStrength: number;
+  /** Milliseconds to turn half a circle. Drawing only. */
+  turnMs: number;
+  /** Milliseconds the ring around an ordered unit flashes. Drawing only. */
+  flashMs: number;
+}
+
 export interface GameData {
+  feel: FeelData;
   defs: EntityDefData[];
   research: ResearchData[];
   map: MapData;

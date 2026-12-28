@@ -59,7 +59,12 @@ export class GameScreen {
     this.ctx = this.canvas.getContext("2d")!;
 
     this.input = new Input(this.canvas, this.camera, session, GAME, {
-      onCommand: (kind: FeedbackKind, at) => this.feedback.onCommand(kind, at),
+      onCommand: (kind: FeedbackKind, at) => {
+        this.feedback.onCommand(kind, at);
+        if (kind === "move" || kind === "attack" || kind === "stop") {
+          this.effects.order(this.input.selectedUnits(), at, performance.now());
+        }
+      },
     });
     this.hud = new Hud(this.root, GAME, session, this.input);
     this.minimap = new Minimap(this.hud.bottom, GAME, this.camera, this.input);
