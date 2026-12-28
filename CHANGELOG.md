@@ -11,6 +11,7 @@ What changed for players, newest first. The game has no version numbers yet, so 
 - Units turn and their rings swell the moment you give an order. Every shape now shows which way it faces.
 - Groups keep their shape when they move; scattered groups gather without crossing through each other.
 - A test scene (`?test`) with live sliders for movement and attack timing.
+- Fixed: dragging on the map could pick up the whole page as a see-through picture and leave the selection box stuck (Firefox, after Ctrl+A).
 
 ## G4 · Camera and fog of war — 2026-10-28
 
