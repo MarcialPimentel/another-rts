@@ -1,43 +1,42 @@
 import type { VisionCircle } from "../../../shared/sim/vision";
 
-/** How much of the colour fog removes (0 = none, 1 = greyscale). */
-const DESATURATE = 0.75;
-/** How dark fog is: the scene is multiplied by mid-grey at this strength (about 40% darker). */
-const DARKEN = 0.8;
+/** Fog colour: a see-through dark grey, which dims the map and drains its colour in one layer. */
+const FOG = "rgba(9, 10, 9, 0.5)";
 
 /**
- * Fog of war look (GDD: Camera and fog of war): outside your vision the map is dimmed and
- * desaturated, with soft edges, and nothing is fully hidden. It's painted on a small mask
- * canvas (scaled up, which softens it further) and laid over the scene twice: once to drain
- * colour, once to darken. What's hidden was already left out of the snapshot by the server;
- * this only shows where your sight ends.
+ * Fog of war look (GDD: Camera and fog of war): outside your vision the map is dimmed and muted,
+ * with soft edges, and nothing is fully hidden. It's painted on a small canvas that the page lays
+ * over the map, stretched to fit (which softens it further). Never blend it into the full-size
+ * map canvas: Firefox does that without the graphics card, at 41 ms a frame on a wide screen.
+ * What's hidden was already left out of the snapshot by the server; this only shows where your
+ * sight ends.
  */
 export class FogLayer {
-  private readonly mask: HTMLCanvasElement;
-  private readonly mctx: CanvasRenderingContext2D;
+  readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
 
-  /** `resolution` is mask pixels per screen pixel (lower is cheaper and softer). */
+  /** `resolution` is fog pixels per screen pixel (lower is cheaper and softer). */
   constructor(private readonly resolution: number) {
-    this.mask = document.createElement("canvas");
-    this.mctx = this.mask.getContext("2d")!;
+    this.canvas = document.createElement("canvas");
+    this.ctx = this.canvas.getContext("2d")!;
   }
 
   /**
-   * Draws fog over `ctx` (an area `width` × `height` in its current units) everywhere outside
-   * the circles, which are already in those units. `feather` is the soft edge width.
+   * Paints fog for an area `width` × `height` everywhere outside the circles, which are already
+   * in those units. `feather` is the soft edge width.
    */
-  draw(ctx: CanvasRenderingContext2D, width: number, height: number, circles: readonly VisionCircle[], feather: number): void {
+  paint(width: number, height: number, circles: readonly VisionCircle[], feather: number): void {
     const k = this.resolution;
     const w = Math.max(1, Math.ceil(width * k));
     const h = Math.max(1, Math.ceil(height * k));
-    if (this.mask.width !== w || this.mask.height !== h) {
-      this.mask.width = w;
-      this.mask.height = h;
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
     }
-    const m = this.mctx;
+    const m = this.ctx;
     m.globalCompositeOperation = "source-over";
     m.clearRect(0, 0, w, h);
-    m.fillStyle = "#808080";
+    m.fillStyle = FOG;
     m.fillRect(0, 0, w, h);
 
     // Cut a soft-edged hole for each vision circle.
@@ -56,15 +55,5 @@ export class FogLayer {
       m.arc(x, y, r, 0, Math.PI * 2);
       m.fill();
     }
-
-    ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.globalAlpha = DESATURATE;
-    ctx.globalCompositeOperation = "saturation";
-    ctx.drawImage(this.mask, 0, 0, width, height);
-    ctx.globalAlpha = DARKEN;
-    ctx.globalCompositeOperation = "multiply";
-    ctx.drawImage(this.mask, 0, 0, width, height);
-    ctx.restore();
   }
 }

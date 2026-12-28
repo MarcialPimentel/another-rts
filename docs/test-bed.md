@@ -4,6 +4,12 @@ Open **https://marz.gg/games/rts/?test** once a build with it is live. It runs o
 
 You start with ten units (blue) and six enemies (red) hidden in the fog to the right. The enemies stand still until they see you. They are for dodging and shooting at, not a real opponent.
 
+## The numbers at the top
+
+- **Frame:** time between pictures. 17 ms is smooth (60 a second); over 25 looks choppy. "Slowest" covers the last 120 frames.
+- **Click to move:** from your click until the units are drawn heading there, over the last 20 orders. Around 50 ms is normal.
+- **Window:** the size being drawn. Send all three lines when something feels slow.
+
 ## Controls
 
 | Control | What it does |

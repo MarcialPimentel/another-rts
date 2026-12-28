@@ -5,7 +5,7 @@ _As of 2026-12-28. Short on purpose (studio standard 5). Decisions are in the [G
 ## Milestone
 
 - **G1 to G4** (combat, capture points, tech, camera and fog of war) are done.
-- Now: **movement and feel**, before G5. Build 1 (offline feel and the test scene) comes first; the same feel online and the move to the droplet wait until Marz has played it.
+- Now: **movement and feel**, before G5. Marz's verdict on Build 1 was "runs laggy and bad". The lag fix is next for Marz to try; the same feel online and the move to the droplet wait until it feels right.
 - Then: **G5 · Win and pacing** ([#7](https://github.com/MarcialPimentel/another-rts/issues/7)).
 - Studio standards still to do (not waived), before outside players: its own look, a feedback button, names you can edit in place, an introduction for new players.
 

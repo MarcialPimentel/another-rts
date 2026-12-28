@@ -2,6 +2,7 @@ import { GAME } from "../../../shared/data";
 import { GAME_DATA } from "../../../shared/data/game";
 import { TUNABLES, applyData, changes } from "../../../shared/data/tuning";
 import type { LocalSession } from "./local_session";
+import { Readout } from "./readout";
 
 const MY_GROUP = ["line", "line", "line", "line", "raider", "raider", "raider", "ranged", "ranged", "ranged"];
 const ENEMY_GROUP = ["ranged", "ranged", "ranged", "line", "line", "line"];
@@ -12,6 +13,10 @@ let edited = structuredClone(GAME_DATA);
 /** Sliders and spawn buttons for the offline test scene. Only ever changes this page's copy of the numbers. */
 export class TestPanel {
   private readonly root = document.createElement("div");
+  private readonly numbers = document.createElement("pre");
+  private readonly readout = new Readout();
+  private frame = 0;
+  private lastOrder: LocalSession["lastOrder"] = null;
 
   constructor(
     parent: HTMLElement,
@@ -19,15 +24,31 @@ export class TestPanel {
     private readonly restart: () => void,
   ) {
     this.root.className = "test-panel";
+    this.numbers.className = "readout";
     parent.append(this.root);
     applyData(GAME, edited);
     this.render();
     this.addMine();
     this.addEnemies();
+    this.frame = requestAnimationFrame(this.measure);
   }
+
+  /** Runs right after the game has drawn, so it times what is on screen. */
+  private readonly measure = (now: number): void => {
+    const order = this.session.lastOrder;
+    if (order && order !== this.lastOrder) this.readout.order(order, order.at);
+    this.lastOrder = order;
+    const units = this.session.view(now).entities.filter((e) => order?.units.includes(e.id));
+    const mean = (of: "x" | "y") => units.reduce((sum, e) => sum + e[of], 0) / units.length;
+    this.readout.frame(now, units.length ? { x: mean("x"), y: mean("y") } : null);
+    const text = `${this.readout.text()}\nWindow ${window.innerWidth} × ${window.innerHeight}`;
+    if (this.numbers.textContent !== text) this.numbers.textContent = text;
+    this.frame = requestAnimationFrame(this.measure);
+  };
 
   /** Online play in the same page must run on the real numbers. */
   dispose(): void {
+    cancelAnimationFrame(this.frame);
     applyData(GAME, GAME_DATA);
     this.root.remove();
   }
@@ -55,7 +76,7 @@ export class TestPanel {
       this.render();
     });
     add("Copy changes", (button) => void this.copy(button));
-    this.root.append(buttons);
+    this.root.append(this.numbers, buttons);
 
     for (const t of TUNABLES) {
       const row = document.createElement("label");
