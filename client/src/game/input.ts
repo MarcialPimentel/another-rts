@@ -55,6 +55,8 @@ export class Input {
     this.listen(window, "mouseup", (e) => this.onMouseUp(e as MouseEvent));
     this.listen(document, "mouseleave", () => (this.mouse = null));
     this.listen(canvas, "contextmenu", (e) => e.preventDefault());
+    // A selected page (Ctrl+A in Firefox) gets dragged as a picture, and the game never sees the release.
+    this.listen(window, "dragstart", (e) => e.preventDefault());
     this.listen(canvas, "wheel", (e) => this.onWheel(e as WheelEvent), { passive: false });
     this.listen(window, "keydown", (e) => this.onKeyDown(e as KeyboardEvent));
     this.listen(window, "keyup", (e) => this.onKeyUp(e as KeyboardEvent));
@@ -228,6 +230,11 @@ export class Input {
       this.camera.panBy(this.panFrom.x - p.x, this.panFrom.y - p.y);
       this.panFrom = p;
     }
+    if (!(e.buttons & 1)) {
+      // The release was lost (window switched mid-drag).
+      this.dragStart = null;
+      this.dragBox = null;
+    }
     if (this.dragStart) {
       const moved = Math.hypot(p.x - this.dragStart.x, p.y - this.dragStart.y);
       if (moved > DRAG_THRESHOLD || this.dragBox) {
@@ -290,7 +297,7 @@ export class Input {
   private onKeyDown(e: KeyboardEvent): void {
     if (e.target instanceof HTMLInputElement) return;
     const key = e.key.toLowerCase();
-    if (key === "tab" || key === " ") e.preventDefault();
+    if (key === "tab" || key === " " || (key === "a" && (e.ctrlKey || e.metaKey))) e.preventDefault();
     if (this.keysDown.has(key)) return;
     this.keysDown.add(key);
     switch (key) {

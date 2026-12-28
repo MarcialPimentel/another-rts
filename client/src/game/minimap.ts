@@ -61,6 +61,7 @@ export class Minimap {
   }
 
   private readonly onMove = (e: MouseEvent): void => {
+    if (!(e.buttons & 1)) this.dragging = false;
     if (this.dragging) this.lookAt(e);
   };
 
