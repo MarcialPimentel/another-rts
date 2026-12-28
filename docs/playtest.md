@@ -11,6 +11,8 @@ _Current as of G4 · Camera and fog of war (2026-10-28)._
 
 **Testing alone:** open the link in two browser tabs (create in one, join in the other), or use **Sandbox** on the title screen to play both sides offline on one screen (`Tab` switches player).
 
+**Testing movement:** add `?test` to the address for the offline test scene with sliders ([test-bed.md](test-bed.md)).
+
 **Which build am I on?** The title screen shows the build (commit short hash). If the page says "please refresh", reload it: the client and server are on different builds while a deploy finishes.
 
 **Testing lag:** add `?lag=150` to the address to simulate 150 ms of round-trip latency.

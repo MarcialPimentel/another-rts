@@ -9,6 +9,7 @@ export type {
   GameData,
   MapData,
   EconomyData,
+  FeelData,
   Research,
   ResearchData,
   ResearchEffect,
@@ -69,6 +70,7 @@ export function compileResearch(r: ResearchData): Research {
 
 /** The compiled game the simulation runs: definitions by id plus map and economy. */
 export interface CompiledGame {
+  feel: GameData["feel"];
   defs: Record<string, EntityDef>;
   research: Record<string, Research>;
   /** Research ids in a stable order, used to encode research compactly in snapshots. */
@@ -110,6 +112,7 @@ export function compileGame(data: GameData): CompiledGame {
     if (defs[p.type]?.kind !== "point") throw new Error(`Map point uses "${p.type}", which isn't a point`);
   }
   return {
+    feel: { ...data.feel },
     defs,
     research,
     researchIds: data.research.map((r) => r.id),

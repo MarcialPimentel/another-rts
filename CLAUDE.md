@@ -44,4 +44,4 @@ Marz (the owner) designs and playtests; he does not write the code. Give honest 
 
 ## Where the docs are
 
-See `docs/README.md` for the full list: `docs/GDD.md` (design, rules, Decision log, milestones/roadmap), `CHANGELOG.md`, `docs/playtest.md`, `docs/deploy.md`. Private hosting details never go in tracked files.
+See `docs/README.md` for the full list: `docs/GDD.md` (design, rules, Decision log, milestones/roadmap), `CHANGELOG.md`, `docs/playtest.md`, `docs/test-bed.md` (the `?test` scene and how Marz's numbers come back), `docs/deploy.md`. Private hosting details never go in tracked files.

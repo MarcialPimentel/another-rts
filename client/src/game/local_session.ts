@@ -3,7 +3,8 @@ import type { Command, PlayerCommand } from "../../../shared/sim/commands";
 import { TICK_MS } from "../../../shared/sim/constants";
 import { step } from "../../../shared/sim/step";
 import { PlayerVision } from "../../../shared/sim/vision";
-import { createWorld, type World } from "../../../shared/sim/world";
+import { formationOffset } from "../../../shared/sim/geometry";
+import { createWorld, entityList, spawnEntity, type World } from "../../../shared/sim/world";
 import { interpolateView, worldToView, type ViewState } from "../../../shared/view";
 import { DEFAULT_COLORS } from "../../../shared/lobby";
 import type { Session } from "./session";
@@ -51,6 +52,19 @@ export class LocalSession implements Session {
   switchPlayer(): void {
     this.localPlayer = (this.localPlayer + 1) % this.world.players.length;
     this.prev = this.current = this.seen();
+  }
+
+  /** Test scene: adds units in rings around a point, ignoring gold and the unit cap. */
+  spawnGroup(owner: number, types: readonly string[], x: number, y: number): void {
+    types.forEach((type, slot) => {
+      const { dx, dy } = formationOffset(slot, 34);
+      spawnEntity(this.world, owner, type, x + dx, y + dy, GAME);
+    });
+  }
+
+  /** Test scene: removes every unit. */
+  clearUnits(): void {
+    for (const e of entityList(this.world)) if (GAME.defs[e.type]!.kind === "unit") delete this.world.entities[e.id];
   }
 
   dispose(): void {

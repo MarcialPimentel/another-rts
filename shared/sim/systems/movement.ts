@@ -88,7 +88,7 @@ function separate(world: Parameters<System>[0], game: Parameters<System>[1]): vo
         dy = Math.sin(angle);
         d = 1;
       }
-      const push = overlap / 2;
+      const push = (overlap / 2) * game.feel.pushStrength;
       a.x -= (dx / d) * push;
       a.y -= (dy / d) * push;
       b.x += (dx / d) * push;

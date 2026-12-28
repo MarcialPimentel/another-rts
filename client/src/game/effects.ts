@@ -16,6 +16,8 @@ const BURST_MS = 380;
 /** Units fade in when they come into sight and out when they leave it (fog of war). */
 const FADE_IN_MS = 250;
 const FADE_OUT_MS = 350;
+/** After an order, face where you were told to for this long, until the real movement shows. */
+const ORDER_FACING_MS = 300;
 
 interface Track {
   x: number;
@@ -31,7 +33,10 @@ interface Track {
   /** Unit vector the entity faces (world space). */
   fx: number;
   fy: number;
+  /** Direction it's drawn facing, in radians, turning toward (fx, fy). */
+  angle: number;
   flashUntil: number;
+  orderedAt: number;
 }
 
 interface Shot {
@@ -76,6 +81,33 @@ export class Effects {
   private bursts: Burst[] = [];
   private ghosts: Ghost[] = [];
   private lastTick = -1;
+  private lastAt = 0;
+
+  /**
+   * The local player ordered these units: face the spot and flash at once, before the simulation
+   * has moved them. Drawing only.
+   */
+  order(ids: readonly number[], at: { x: number; y: number } | null, now: number): void {
+    for (const id of ids) {
+      const t = this.tracks.get(id);
+      if (!t) continue;
+      t.orderedAt = now;
+      if (at) this.face(t, at.x - t.x, at.y - t.y, 0.01);
+    }
+  }
+
+  /** 1 right after an order, fading to 0 over `ms`. */
+  orderFlash(id: number, now: number, ms: number): number {
+    const t = this.tracks.get(id);
+    return t && now - t.orderedAt < ms ? 1 - (now - t.orderedAt) / ms : 0;
+  }
+
+  private face(t: Track, dx: number, dy: number, least: number): void {
+    const len = Math.hypot(dx, dy);
+    if (len <= least) return;
+    t.fx = dx / len;
+    t.fy = dy / len;
+  }
 
   observe(view: ViewState, game: CompiledGame, now: number): void {
     // A new match (rematch, or the sandbox restarting) reuses ids: start fresh.
@@ -83,6 +115,8 @@ export class Effects {
     // Whatever is there in the first view was there from the start: no fade-in.
     const first = this.lastTick < 0;
     this.lastTick = view.tick;
+    const maxTurn = (Math.PI * (now - this.lastAt)) / Math.max(1, game.feel.turnMs);
+    this.lastAt = now;
     const died = new Set(view.deaths);
 
     const byId = new Map(view.entities.map((e) => [e.id, e]));
@@ -106,20 +140,22 @@ export class Effects {
           lastAttackTick: e.lastAttackTick,
           fx,
           fy: 0,
+          angle: Math.atan2(0, fx),
           flashUntil: 0,
+          orderedAt: -Infinity,
         };
         this.tracks.set(e.id, t);
         continue;
       }
 
       const target = e.target !== null ? byId.get(e.target) : undefined;
-      const dx = target ? target.x - e.x : e.x - t.x;
-      const dy = target ? target.y - e.y : e.y - t.y;
-      const len = Math.hypot(dx, dy);
-      if (len > (target ? 0.01 : 0.3)) {
-        t.fx = dx / len;
-        t.fy = dy / len;
+      if (now - t.orderedAt >= ORDER_FACING_MS) {
+        if (target) this.face(t, target.x - e.x, target.y - e.y, 0.01);
+        else this.face(t, e.x - t.x, e.y - t.y, 0.3);
       }
+      const turn = Math.atan2(t.fy, t.fx) - t.angle;
+      const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
+      t.angle += Math.max(-maxTurn, Math.min(maxTurn, shortest));
 
       if (e.hp < t.hp) t.flashUntil = now + FLASH_MS;
 
@@ -169,7 +205,7 @@ export class Effects {
   /** Facing of an entity as a world-space unit vector. */
   facing(id: number): { x: number; y: number } {
     const t = this.tracks.get(id);
-    return t ? { x: t.fx, y: t.fy } : { x: 1, y: 0 };
+    return t ? { x: Math.cos(t.angle), y: Math.sin(t.angle) } : { x: 1, y: 0 };
   }
 
   /** 1 right after a hit, fading to 0. */

@@ -1,11 +1,13 @@
 # Another RTS: status
 
-_As of 2026-12-23. Short on purpose (studio standard 5). Decisions are in the [GDD Decision Log](GDD.md)._
+_As of 2026-12-28. Short on purpose (studio standard 5). Decisions are in the [GDD Decision Log](GDD.md)._
 
 ## Milestone
 
 - **G1 to G4** (combat, capture points, tech, camera and fog of war) are done.
-- Next: **G5 · Win and pacing** ([#7](https://github.com/MarcialPimentel/another-rts/issues/7)).
+- Now: **movement and feel**, before G5. Build 1 (offline feel and the test scene) comes first; the same feel online and the move to the droplet wait until Marz has played it.
+- Then: **G5 · Win and pacing** ([#7](https://github.com/MarcialPimentel/another-rts/issues/7)).
+- Studio standards still to do (not waived), before outside players: its own look, a feedback button, names you can edit in place, an introduction for new players.
 
 ## Steam checklist
 

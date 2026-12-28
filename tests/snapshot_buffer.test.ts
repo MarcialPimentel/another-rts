@@ -49,6 +49,21 @@ describe("SnapshotBuffer", () => {
     expect(buf.sample(5000)!.status).toBe("ended");
   });
 
+  it("glides again within half a second of the server losing 1.5 s, without stepping back", () => {
+    const buf = new SnapshotBuffer(100);
+    for (let i = 0; i <= 20; i++) buf.push(view(i, i * 10), i * 50);
+    const xs: number[] = [];
+    // Tick 21 comes 1.5 s late and the server never makes that time up.
+    let next = 21;
+    for (let now = 1000; now < 4000; now += 10) {
+      while (next * 50 + 1450 <= now) buf.push(view(next, next++ * 10), now);
+      const x = buf.sample(now)!.entities[0]!.x;
+      if (now >= 3000) xs.push(x);
+      else if (now > 1100) expect(x).toBeGreaterThanOrEqual(200);
+    }
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeCloseTo(2);
+  });
+
   it("returns null before any snapshot", () => {
     expect(new SnapshotBuffer().sample(0)).toBeNull();
   });

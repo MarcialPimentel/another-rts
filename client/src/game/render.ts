@@ -148,10 +148,13 @@ function drawEntity(
   if (def.kind === "unit") ctx.globalAlpha = opts.effects.alpha(e.id, opts.now);
 
   if (selected) {
+    // The ring swells for a moment when the unit takes an order.
+    const ordered = opts.effects.orderFlash(e.id, opts.now, game.feel.flashMs);
+    const ring = r + 4 + ordered * 6;
     ctx.strokeStyle = COLORS.selection;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2 + ordered * 3;
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + (def.kind === "unit" ? r * 0.3 : 0), r + 4, (r + 4) * (def.kind === "unit" ? 0.7 : 1), 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x, p.y + (def.kind === "unit" ? r * 0.3 : 0), ring, ring * (def.kind === "unit" ? 0.7 : 1), 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -186,6 +189,13 @@ function drawEntity(
     shapePath(ctx, def.shape, p.x, p.y, r, angle);
     ctx.fill();
     ctx.stroke();
+    if (def.shape !== "triangle") {
+      // Triangles point by themselves; the other shapes get a mark on their front.
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(angle) * r * 0.2, p.y + Math.sin(angle) * r * 0.2);
+      ctx.lineTo(p.x + Math.cos(angle) * r * 0.85, p.y + Math.sin(angle) * r * 0.85);
+      ctx.stroke();
+    }
     const flash = opts.effects.flash(e.id, opts.now);
     if (flash > 0) {
       ctx.save();

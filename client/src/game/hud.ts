@@ -41,7 +41,10 @@ export class Hud {
     this.bottom = el("div", "hud-bottom");
     this.panel = el("div", "hud-panel");
     this.bottom.append(this.panel);
-    this.bottom.addEventListener("click", (e) => this.onClick(e));
+    // Act on the press: the panel is rebuilt many times a second, and a button replaced between
+    // press and release never gets a click. Clicks with no press come from the keyboard.
+    this.bottom.addEventListener("pointerdown", (e) => e.button === 0 && this.onPress(e));
+    this.bottom.addEventListener("click", (e) => e.detail === 0 && this.onPress(e));
     root.append(this.top, this.bottom);
   }
 
@@ -181,9 +184,9 @@ export class Hud {
     return `T${tier} W${levels("damage")} A${levels("armour")}${oc}`;
   }
 
-  private onClick(e: MouseEvent): void {
+  private onPress(e: MouseEvent): void {
     const button = (e.target as HTMLElement).closest("button");
-    if (!button) return;
+    if (!button || button.disabled) return;
     switch (button.dataset.action) {
       case "train":
         this.input.train(Number(button.dataset.index ?? 0));
