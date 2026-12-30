@@ -18,3 +18,18 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  # Builds the image the droplet runs and starts it with the droplet's limits.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/Dockerfile --build-arg BUILD_ID=ci-test -t another-rts .
+      - name: Start it, check its health and that it stops cleanly
+        run: |
+          docker run -d --name rts -p 8080:8080 --memory 256m --cpus 0.5 -e MAX_ROOMS=2 another-rts
+          for _ in $(seq 1 20); do body=$(curl -fsS localhost:8080/healthz || true); [ -n "$body" ] && break; sleep 1; done
+          echo "$body"; echo "$body" | grep -q '"build":"ci-test"'
+          docker stats --no-stream rts
+          docker stop -t 5 rts
+          [ "$(docker inspect --format '{{.State.ExitCode}}' rts)" = 0 ] || { docker logs rts; exit 1; }

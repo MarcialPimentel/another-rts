@@ -1,0 +1,213 @@
+# After CI passes on main, builds the game's Docker image (deploy/Dockerfile: the match server only),
+# pushes it to GitHub Container Registry tagged with the commit, marks it :latest, then has the hub
+# droplet switch to it:
+#   1. keep the running build as :previous
+#   2. start the new build
+#   3. wait for it to report healthy; if it never does, switch back to :previous and fail the run
+# Then checks https://another-rts.marz.gg/healthz reports the new build.
+#
+# A deploy restarts the server, which ends any match in progress (matches live in memory).
+# The game page is separate: deploy-marz.yml. Until the two secrets are set, this skips with a notice.
+#
+# Run it by hand from the Actions tab (Deploy server -> Run workflow) to redeploy main, or give it a
+# commit from main to roll back to that build.
+#
+# Repo secrets needed (Settings -> Secrets and variables -> Actions), same values as hormigas:
+#   DROPLET_HOST     the droplet's IP address
+#   DROPLET_SSH_KEY  the private half of the deploy key (hormigas-deploy)
+# The droplet's side (one service, one Caddy block) is in deploy/hub/ and docs/deploy.md.
+
+name: Deploy server
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Roll back: a commit from main to deploy (short or full SHA). Leave empty to deploy the latest main.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: write
+  actions: read   # to check that CI passed on a commit picked by hand
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/marcialpimentel/another-rts
+  SITE: https://another-rts.marz.gg
+
+jobs:
+  configured:
+    # Only pushes to main (workflow_run's branch filter also matches pull requests from a branch named main).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          READY: ${{ secrets.DROPLET_HOST != '' && secrets.DROPLET_SSH_KEY != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          [ "$READY" = true ] || echo "::notice::DROPLET_HOST and DROPLET_SSH_KEY aren't set yet; nothing was deployed (docs/deploy.md)."
+
+  deploy:
+    needs: configured
+    if: needs.configured.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out which build to deploy
+        id: pick
+        env:
+          REQUESTED: ${{ inputs.commit }}
+          DEFAULT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$DEFAULT_SHA
+          if [ -n "$REQUESTED" ]; then
+            sha=$(git rev-parse --verify --quiet "$REQUESTED^{commit}") || { echo "::error::No commit $REQUESTED in this repo."; exit 1; }
+            git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$REQUESTED is not on main. Only builds from main can go live."; exit 1; }
+            echo "Rolling back to $(git log -1 --format='%h %s' "$sha")"
+          fi
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            passed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$sha" --status success --json databaseId -q 'length')
+            [ "$passed" -gt 0 ] || { echo "::error::CI never passed on ${sha:0:7}, so it can't go live."; exit 1; }
+          fi
+          git checkout -q "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=${sha:0:7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image (or reuse it if this commit was built before)
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+          SHORT: ${{ steps.pick.outputs.short }}
+        run: |
+          if docker manifest inspect "$IMAGE:$SHA" > /dev/null 2>&1; then
+            echo "Build $SHORT already exists; reusing it."
+          else
+            docker buildx build -f deploy/Dockerfile \
+              --build-arg BUILD_ID="$SHORT" \
+              --cache-from type=gha --cache-to type=gha,mode=max \
+              -t "$IMAGE:$SHA" --push .
+          fi
+          # Point :latest at it, so a manual `docker compose pull` on the droplet gets the live build.
+          docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:$SHA"
+
+      - name: Switch builds on the droplet, check health (rolls back on failure)
+        uses: appleboy/ssh-action@v1
+        env:
+          DEPLOY_SHA: ${{ steps.pick.outputs.sha }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          host: ${{ secrets.DROPLET_HOST }}
+          username: deploy
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+          envs: IMAGE,DEPLOY_SHA,REGISTRY_USER,REGISTRY_TOKEN
+          command_timeout: 10m
+          # Written to a file and run from there (feeding bash on stdin lets docker commands eat the script).
+          script: |
+            script=$(mktemp)
+            cat > "$script" <<'REMOTE'
+            cd /opt/hub
+            short=${DEPLOY_SHA:0:7}
+
+            grep -q '^  another-rts:' docker-compose.yml || {
+              echo "::error::/opt/hub/docker-compose.yml has no another-rts service yet. Do docs/deploy.md, droplet step 3 first."
+              exit 1
+            }
+
+            echo "==> 1/3 Keeping the running build as :previous"
+            has_previous=0
+            running=$(docker compose ps -q another-rts || true)
+            if [ -n "$running" ]; then
+              docker tag "$(docker inspect --format '{{.Image}}' "$running")" "$IMAGE:previous"
+              has_previous=1
+            fi
+
+            echo "==> 2/3 Starting build $short"
+            # The image is private on GitHub; log in with this run's short-lived token just for the pull.
+            echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin > /dev/null
+            pulled=0
+            docker pull -q "$IMAGE:$DEPLOY_SHA" && pulled=1
+            docker logout ghcr.io > /dev/null
+            [ "$pulled" = 1 ] || { echo "::error::The droplet couldn't download build $short."; exit 1; }
+            docker tag "$IMAGE:$DEPLOY_SHA" "$IMAGE:latest"
+            docker image rm "$IMAGE:$DEPLOY_SHA" > /dev/null   # drop the extra tag so old builds don't pile up
+            docker compose up -d another-rts
+
+            wait_healthy() {
+              for _ in $(seq 1 24); do   # up to 2 minutes
+                id=$(docker compose ps -q another-rts || true)
+                status=missing
+                [ -n "$id" ] && status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id")
+                [ "$status" = healthy ] && return 0
+                sleep 5
+              done
+              echo "Last status: $status"
+              return 1
+            }
+
+            echo "==> 3/3 Waiting for the game to report healthy"
+            if wait_healthy; then
+              echo "Build $short is live and healthy."
+              docker image prune -f > /dev/null
+              exit 0
+            fi
+
+            echo "::error::Build $short never became healthy. Its last log lines:"
+            docker compose logs --no-color --tail 60 another-rts || true
+            if [ "$has_previous" = 1 ]; then
+              echo "==> Rolling back to the build that was running before"
+              docker tag "$IMAGE:previous" "$IMAGE:latest"
+              docker compose up -d another-rts
+              if wait_healthy; then
+                echo "::error::Rolled back: the previous build is running again. Build $short is NOT live."
+              else
+                echo "::error::The previous build is not healthy either. The game may be down: check the server."
+              fi
+            fi
+            exit 1
+            REMOTE
+            rc=0
+            bash -euo pipefail "$script" < /dev/null || rc=$?
+            rm -f "$script"
+            exit "$rc"
+
+      - name: Check the live site
+        env:
+          SHORT: ${{ steps.pick.outputs.short }}
+        run: |
+          for _ in $(seq 1 12); do
+            body=$(curl -fsS -m 10 "$SITE/healthz" || true)
+            if echo "$body" | grep -q "\"build\":\"$SHORT\""; then
+              echo "$body"
+              echo "::notice::Build $SHORT is live at $SITE"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$SITE/healthz doesn't report build $SHORT (last answer: ${body:-none}). Check the DNS record and the Caddy block (docs/deploy.md)."
+          exit 1

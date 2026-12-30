@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GAME } from "../shared/data";
 import { decodeSnapshot } from "../shared/protocol";
-import { startServer, type RunningServer } from "../server/src/server";
+import WebSocket from "ws";
+import { RATE_BURST, startServer, type RunningServer } from "../server/src/server";
 import { TestClient } from "./helpers/test_client";
 
 let server: RunningServer;
@@ -15,6 +16,8 @@ beforeEach(async () => {
   server = await startServer({
     port: 0,
     timings: { countdownMs: 100, forfeitMs: 400, cleanupMs: 2000 },
+    allowedOrigins: ["https://marz.gg"],
+    maxRooms: 2,
   });
 });
 
@@ -154,5 +157,60 @@ describe("game server", () => {
     const c = await connect();
     c.send({ t: "ping", id: 77 });
     expect(await c.waitFor("pong")).toEqual({ t: "pong", id: 77 });
+  });
+
+  it("only lets the game's own page connect", async () => {
+    const open = (origin: string) =>
+      new Promise<boolean>((resolve) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${server.port}`, { origin });
+        socket.once("open", () => (socket.close(), resolve(true)));
+        socket.once("error", () => resolve(false));
+      });
+    expect(await open("https://marz.gg")).toBe(true);
+    expect(await open("https://example.com")).toBe(false);
+  });
+
+  it("refuses a room when full, however it is asked, and an empty lobby gives up its place", async () => {
+    const [a, b, c] = [await connect(), await connect(), await connect()];
+    a.send({ t: "create_room" });
+    b.send({ t: "create_room" });
+    await Promise.all([a.waitFor("room"), b.waitFor("room")]);
+    for (let i = 0; i < 5; i++) a.send({ t: "create_room" });
+    a.send({ t: "ping", id: 1 });
+    await a.waitFor("pong");
+    expect(server.manager.rooms.size).toBe(2);
+    c.send({ t: "create_room" });
+    expect(await c.waitFor("error")).toMatchObject({ code: "server_full" });
+    b.send({ t: "leave" });
+    b.send({ t: "ping", id: 2 });
+    await b.waitFor("pong");
+    c.send({ t: "create_room" });
+    await c.waitFor("room");
+    expect(server.manager.rooms.size).toBe(2);
+  });
+
+  it("drops messages from a flooding connection, then listens again", async () => {
+    const c = await connect();
+    for (let i = 0; i < RATE_BURST * 5; i++) c.send({ t: "ping", id: i });
+    await new Promise((r) => setTimeout(r, 300));
+    const answered = c.inbox.filter((m) => m.t === "pong").length;
+    expect(answered).toBeGreaterThanOrEqual(RATE_BURST);
+    expect(answered).toBeLessThan(RATE_BURST * 2);
+    c.send({ t: "ping", id: 9999 });
+    await c.waitFor("pong", (m) => m.id === 9999);
+  });
+
+  it("counts steps and late steps while a match is on", async () => {
+    const health = async () => (await fetch(`http://127.0.0.1:${server.port}/healthz`)).json();
+    expect(await health()).toMatchObject({ rooms: 0, players: 0, steps: 0, lateSteps: 0 });
+    const { a } = await startMatch();
+    await a.waitFor("snapshot");
+    const stallUntil = performance.now() + 200;
+    while (performance.now() < stallUntil); // the server runs in this process, so this holds it up
+    await new Promise((r) => setTimeout(r, 100));
+    const after = await health();
+    expect(after).toMatchObject({ rooms: 1, players: 2 });
+    expect(after.steps).toBeGreaterThan(3);
+    expect(after.lateSteps).toBeGreaterThanOrEqual(2);
   });
 });
