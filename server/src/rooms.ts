@@ -278,6 +278,15 @@ export class RoomManager {
     return room;
   }
 
+  /** True if one more room fits under `max`. When full, an empty lobby gives up its place. */
+  makeSpace(max: number): boolean {
+    if (this.rooms.size < max) return true;
+    for (const [code, room] of this.rooms) {
+      if (room.isEmpty() && room.phase === "waiting") return this.rooms.delete(code);
+    }
+    return false;
+  }
+
   leave(conn: Connection, now: number, voluntary = false): void {
     const room = this.roomOf.get(conn.id);
     if (!room) return;

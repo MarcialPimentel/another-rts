@@ -11,6 +11,10 @@ export interface ServerOptions {
   timings?: RoomTimings;
   /** Log connections and rooms to stdout. */
   log?: boolean;
+  /** Pages allowed to connect. Connections with no Origin (scripts, tests) always are. Empty = any page. */
+  allowedOrigins?: string[];
+  /** Most rooms at once; creating one more is refused. */
+  maxRooms?: number;
 }
 
 export interface RunningServer {
@@ -23,6 +27,12 @@ export interface RunningServer {
 const MAX_PAYLOAD = 16 * 1024;
 /** How often dead sockets are detected and dropped. */
 const HEARTBEAT_MS = 15_000;
+const DEFAULT_MAX_ROOMS = 50;
+/** Messages one connection may send: far above the fastest clicking. Anything past it is dropped. */
+const RATE_PER_SEC = 60;
+export const RATE_BURST = 120;
+/** A step that starts this long after it was due counts as late: half a step, enough to see. */
+const LATE_MS = TICK_MS / 2;
 
 /**
  * Starts the game server: an HTTP endpoint for health checks and a WebSocket endpoint for players,
@@ -31,6 +41,11 @@ const HEARTBEAT_MS = 15_000;
 export function startServer(options: ServerOptions): Promise<RunningServer> {
   const manager = new RoomManager(options.timings ?? DEFAULT_TIMINGS);
   const log = (...args: unknown[]) => options.log && console.log(new Date().toISOString(), ...args);
+
+  const allowed = new Set(options.allowedOrigins ?? []);
+  const maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS;
+  /** How well the server keeps up, counted since it started and only while a match is on. */
+  const load = { steps: 0, lateSteps: 0, worstStepMs: 0 };
 
   const http: Server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
@@ -41,7 +56,9 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
         "access-control-allow-origin": "*",
         "cache-control": "no-store",
       });
-      res.end(JSON.stringify({ ok: true, build: BUILD_ID, rooms: manager.rooms.size }));
+      res.end(
+        JSON.stringify({ ok: true, build: BUILD_ID, rooms: manager.rooms.size, players: wss.clients.size, ...load }),
+      );
       return;
     }
     if (path === "/") {
@@ -57,17 +74,36 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
     server: http,
     maxPayload: MAX_PAYLOAD,
     perMessageDeflate: { threshold: 512 },
+    verifyClient: ({ origin }: { origin?: string }) => !origin || allowed.size === 0 || allowed.has(origin),
   });
   const alive = new WeakMap<WebSocket, boolean>();
 
   wss.on("connection", (socket) => {
     alive.set(socket, true);
     socket.on("pong", () => alive.set(socket, true));
+    let budget = RATE_BURST;
+    let refilled = performance.now();
+    /** Takes one message from this connection's budget; false when it is flooding. */
+    const spend = (): boolean => {
+      const at = performance.now();
+      budget = Math.min(RATE_BURST, budget + ((at - refilled) / 1000) * RATE_PER_SEC);
+      refilled = at;
+      if (budget < 1) return false;
+      budget -= 1;
+      return true;
+    };
     const conn = wrapSocket(socket, {
       onMessage: (c, message) => {
+        if (!spend()) return;
         const now = performance.now();
         switch (message.t) {
           case "create_room": {
+            manager.leave(c, now);
+            if (!manager.makeSpace(maxRooms)) {
+              c.send({ t: "error", code: "server_full", message: "The server is full. Try again in a few minutes." });
+              log(`conn ${c.id} refused a room: server full`);
+              break;
+            }
             const room = manager.create(c, now);
             log(`conn ${c.id} created room ${room.code}`);
             break;
@@ -100,7 +136,9 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
             break;
         }
       },
-      onBadMessage: (c) => c.send({ t: "error", code: "bad_message", message: "Malformed message." }),
+      onBadMessage: (c) => {
+        if (spend()) c.send({ t: "error", code: "bad_message", message: "Malformed message." });
+      },
       onClose: (c: Connection) => {
         manager.leave(c, performance.now());
         log(`conn ${c.id} closed`);
@@ -114,10 +152,17 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
   let last = performance.now();
   const loop = setInterval(() => {
     const now = performance.now();
-    if (now - last > 1000) last = now - TICK_MS; // after a long stall, don't fast-forward
+    const playing = [...manager.rooms.values()].some((r) => r.phase === "playing");
+    const stalled = now - last > 1000;
+    if (stalled) last = now - TICK_MS; // after a long stall, don't fast-forward
     while (now - last >= TICK_MS) {
       last += TICK_MS;
+      const started = performance.now();
       manager.tick(last);
+      if (!playing) continue;
+      load.steps++;
+      if (stalled || started - last > LATE_MS) load.lateSteps++;
+      load.worstStepMs = Math.max(load.worstStepMs, Math.round(performance.now() - started));
     }
   }, TICK_MS / 5);
 

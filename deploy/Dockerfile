@@ -1,5 +1,5 @@
-# Portable game server image. Render runs Node natively (render.yaml), so this is for any other
-# host: a VPS, Fly.io, Railway, or your own machine. Build from the repo root:
+# The match server's image, for the droplet (deploy/hub/, docs/deploy.md) or any other host.
+# .github/workflows/deploy-server.yml builds it on every merge to main. Build from the repo root:
 #
 #   docker build -f deploy/Dockerfile --build-arg BUILD_ID=$(git rev-parse --short=7 HEAD) -t rts-server .
 #   docker run -p 8080:8080 rts-server

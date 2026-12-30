@@ -150,7 +150,7 @@ Clients talk to the server over secure WebSockets; commands go up, and each play
 | Client → server | `leave` | Leave the room (mid-match, this forfeits immediately) |
 | Server → client | `hello` | Sent on connect with the server's build number |
 | Server → client | `room` | Lobby status: code, phase, your slot, who's connected, colours, who's ready, countdown |
-| Server → client | `error` | Unknown room, full room, or malformed message |
+| Server → client | `error` | Unknown room, full room, full server, or malformed message |
 | Server → client | `match_start` | Your player slot, both players' colours, and the entity type list for decoding snapshots |
 | Server → client | `snapshot` | Tick number, your last applied `seq`, the entities and resources you can see, recent deaths, match result |
 | Server → client | `match_end` | Winner and reason |
@@ -333,7 +333,7 @@ another-rts/
     net/                   NetProtocol (browser WebSocket), online session, snapshot buffer
     screens/               online flow: connect and wake screen, lobby, rematch
   tests/                   Vitest: simulation tests and server integration tests
-  deploy/Dockerfile        portable server container (Render runs Node natively)
+  deploy/                  server container, and the script that adds it to the droplet
   .github/workflows/       typecheck, test and build on every push
 ```
 
@@ -348,13 +348,14 @@ Every push to `main` deploys both pieces: a GitHub Actions workflow publishes th
 | Web client | marz.gg/games/rts (SiteGround), published by `.github/workflows/deploy-marz.yml` on every push | Static files, so it loads instantly even while the server sleeps. Needs the four `SITEGROUND_*` repository secrets; skips until they're set |
 | Web client (backup) | Render static site (`another-rts-client`) | Backup copy only, same build; players use marz.gg. Handy if marz.gg is down |
 | Game server | Render free web service (`another-rts-server`) | Sleeps after 15 minutes idle; waking takes about a minute |
-| Fallback server | Own PC plus a free tunnel, or a ~$5/month VPS | `deploy/Dockerfile`; only the server URL changes |
+| Game server (next) | The studio's droplet, shared with the other games, at `another-rts.marz.gg` | Ready but not switched on: [deploy.md](deploy.md#moving-the-server-to-the-droplet). Render stays as the fallback |
 
 Rules:
 
 - The server URL MUST be a single config value (`VITE_SERVER_URL` at client build time), never hard-coded in game code.
 - Every build shows a build number (commit short hash) on the title screen, and the server reports its build number on connect. A client and server on different builds show a "please refresh" message instead of connecting.
-- The server answers `GET /healthz` for Render's health check.
+- The server answers `GET /healthz` for the host's health check, with its build, rooms, players and how many steps ran late.
+- The server refuses pages that aren't on its allowed list (`ALLOWED_ORIGINS`), rooms past `MAX_ROOMS`, and messages past 60 a second from one connection.
 - The page (`index.html`) MUST NOT be cached by the host or browsers; hashed files in `assets/` may be cached forever. `client/public/.htaccess` sets this on SiteGround. Each marz.gg deploy keeps older assets for two weeks, so a page cached before a deploy still loads.
 
 ## Testing *(Core)*
@@ -417,6 +418,8 @@ Record every change to a Core rule here, newest first, with the reason.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-30 | The match server goes on the shared droplet, without measuring first; the server counts its own late steps so that can be judged from real matches | Marz: "let's first just assume we will put it on the droplet and then determine later on if it will need it's dedicated space." This is an exception to the hub's rule that an RTS gets its own server |
+| 2026-12-30 | Two rooms at most on the droplet; only the server moves, and the page stays at marz.gg/games/rts | Randy (RTS lead). Enough for playtests, and it can't crowd out the other games |
 | 2026-12-28 | Online, a player's own units move ahead of the server and are eased back to it. **Core change**: snapshots carry the recipient's own orders and positions to a tenth of a pixel | Studio Head (proxy) set the direction; Randy (RTS lead) the details. Units used to answer 100 ms plus the ping later. Replaying from every snapshot means a wrong guess can't build up. Enemies stay on the 100 ms delay, because guessing them would show things that didn't happen |
 | 2026-12-28 | Marz's verdict on the feel after the lag fix: "another rts played really well after the fog changes" | Marz. A pass, so the same feel online comes next. Unit speeds stay as they are |
 | 2026-12-28 | Marz's verdict on Build 1: "RTS runs laggy and bad", "slow to obey units. But i was really clicking and making a ton of movements" | Marz. Fast clicking is normal play and has to work. Speeds, turn time and group rules stay as they are until Marz has tried it without the lag |

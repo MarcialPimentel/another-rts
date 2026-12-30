@@ -31,6 +31,30 @@ These are done for this game; they only need redoing if hosting changes.
 2. **Render.** In the Render dashboard: New → Blueprint, pick this repo; it creates `another-rts-server` and `another-rts-client` from `render.yaml`, both deploying from `main`.
 3. **Server address.** The client finds the server through one setting, `VITE_SERVER_URL`. If the server ever moves, change that one value (in the workflow and `render.yaml`).
 
-## Moving the server
+## Moving the server to the droplet
 
-The server is a plain Node process with `deploy/Dockerfile`, so it can run on another host (a small VPS, or a PC with a tunnel) by changing only the server address above.
+Marz, 2026-12-30: "let's first just assume we will put it on the droplet and then determine later on if it will need it's dedicated space." Everything on our side is ready; players stay on Render until step 5. The game page stays at marz.gg/games/rts.
+
+1. **Marz: web address.** SiteGround → Site Tools → Domain → DNS Zone Editor → add an `A` record named `another-rts`, pointing at the droplet (the address is in the private hosting notes).
+2. **Marz: two secrets.** GitHub → this repo → Settings → Secrets and variables → Actions → New repository secret: `DROPLET_HOST` and `DROPLET_SSH_KEY`, the same values as the other droplet games. Until both exist, "Deploy server" skips with a notice.
+3. **Studio Head: server.** Check headroom, then run `deploy/hub/add-to-hub.sh` once on the droplet. It adds one service and one address, checks both, and puts everything back if a check fails.
+4. **Start it:** Actions → Deploy server → Run workflow. `https://another-rts.marz.gg/healthz` should then answer with the build.
+5. **Move the players:** a small PR changes `VITE_SERVER_URL` in `deploy-marz.yml` to `wss://another-rts.marz.gg`. Render stays as it is, as a fallback.
+
+After that, every merge to `main` updates the droplet too (`.github/workflows/deploy-server.yml`). **A deploy ends any match in progress**, because matches live in memory; both players see that the connection was lost and can start a new room. A build that never becomes healthy is swapped back for the one before.
+
+**Roll back:** Actions → Deploy server → Run workflow, and give it an older commit from `main`. The page must be on the same build, or players are asked to refresh, so roll the page back too (revert the merge) if the rollback has to last.
+
+**Settings** (on the droplet, in the service's block): `PORT`, `ALLOWED_ORIGINS` (pages allowed to connect; empty means any) and `MAX_ROOMS` (2 for now: a lobby counts as a room, even with one player waiting).
+
+## Does it need its own server?
+
+`/healthz` counts, since the last restart and only while a match is on:
+
+| Number | Meaning |
+| --- | --- |
+| `steps` | Game steps run (20 a second) |
+| `lateSteps` | Steps that started more than 25 ms late |
+| `worstStepMs` | The longest single step |
+
+Read it after a few real matches. Under about 2 late steps in 1,000 is fine. Around 10 in 1,000 or more means the game needs changes, or a server of its own.

@@ -23,7 +23,7 @@ export type ClientMessage =
   | { t: "set_ready"; ready: boolean }
   | { t: "leave" };
 
-export type ErrorCode = "room_not_found" | "room_full" | "bad_message" | "not_in_room";
+export type ErrorCode = "room_not_found" | "room_full" | "bad_message" | "not_in_room" | "server_full";
 
 export type ServerMessage =
   | { t: "hello"; build: string }
